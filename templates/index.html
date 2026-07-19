@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SafeKey — Advanced Password Checker</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<div class="box-layout">
+    
+    <div class="brand-identity">
+        <div class="shield-logo-vector"></div>
+        <div class="brand-text">
+            <h1>SafeKey</h1>
+            <span>Security Engine</span>
+        </div>
+    </div>
+
+    <div class="grid-panel">
+        <h2>Password Checker</h2>
+        <div class="input-field-group">
+            <input type="password" id="userPasswordInput" placeholder="Type a password to verify..." autocomplete="off">
+            <button class="toggle-visibility-btn" id="visibilityToggle" type="button">👁</button>
+        </div>
+        
+        <div class="status-bar-track">
+            <div class="status-bar-fill" id="statusBarFill"></div>
+        </div>
+        
+        <div class="horizontal-data-row">
+            <span>Security Status:</span>
+            <span id="strengthVerdictLabel" style="color: var(--text-dim); font-weight: 600;">Empty</span>
+        </div>
+        <div class="horizontal-data-row">
+            <span>Randomness Score:</span>
+            <span id="entropyBitsLabel" class="data-value">0 Bits</span>
+        </div>
+        <div class="horizontal-data-row">
+            <span>Estimated Time to Crack:</span>
+            <span id="timeToCrackLabel" class="data-value">Instant</span>
+        </div>
+        
+        <div class="suggestions-box" id="suggestionsContainer">
+            Type characters into the box to view real-time strength feedback.
+        </div>
+    </div>
+
+    <div class="grid-panel">
+        <h2>Custom Security Rules</h2>
+        
+        <div class="policy-checkbox-container">
+            <label class="checkbox-label"><input type="checkbox" id="includeUpper" checked> Capital Letters (A-Z)</label>
+            <label class="checkbox-label"><input type="checkbox" id="includeLower" checked> Small Letters (a-z)</label>
+            <label class="checkbox-label"><input type="checkbox" id="includeDigits" checked> Numbers (0-9)</label>
+            <label class="checkbox-label"><input type="checkbox" id="includeSpecial" checked> Special Symbols (&*%#)</label>
+        </div>
+
+        <div class="control-bar">
+            <div class="slider-wrapper">
+                <label for="lengthSlider" style="font-size: 0.85rem;">Length:</label>
+                <input type="range" id="lengthSlider" min="8" max="32" value="16">
+                <span class="number-badge" id="lengthBadge">16</span>
+            </div>
+            <button class="btn-emerald-action" id="generatePasswordBtn" type="button">Generate & Copy</button>
+        </div>
+    </div>
+
+    <div class="grid-panel" style="margin-bottom: 0;">
+        <h2>Password History</h2>
+        <div class="history-container" id="historyLogContainer">
+            <div style="font-size: 0.8rem; color: var(--text-dim); text-align: center; padding-top: 25px;">No generated logs recorded yet.</div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    const userPasswordInput = document.getElementById('userPasswordInput');
+    const visibilityToggle = document.getElementById('visibilityToggle');
+    const statusBarFill = document.getElementById('statusBarFill');
+    const strengthVerdictLabel = document.getElementById('strengthVerdictLabel');
+    const entropyBitsLabel = document.getElementById('entropyBitsLabel');
+    const timeToCrackLabel = document.getElementById('timeToCrackLabel');
+    const suggestionsContainer = document.getElementById('suggestionsContainer');
+    const lengthSlider = document.getElementById('lengthSlider');
+    const lengthBadge = document.getElementById('lengthBadge');
+    const generatePasswordBtn = document.getElementById('generatePasswordBtn');
+    const historyLogContainer = document.getElementById('historyLogContainer');
+
+    let trackedPasswordsList = [];
+
+    // Track dynamic slider range movements
+    lengthSlider.addEventListener('input', () => { 
+        lengthBadge.textContent = lengthSlider.value; 
+    });
+
+    // Handle show/hide password display states 
+    visibilityToggle.addEventListener('click', () => {
+        const isMasked = userPasswordInput.type === 'password';
+        userPasswordInput.type = isMasked ? 'text' : 'password';
+        visibilityToggle.textContent = isMasked ? '🙈' : '👁';
+    });
+
+    // Real-Time Evaluation Event Loop Hook
+    userPasswordInput.addEventListener('input', () => {
+        const currentString = userPasswordInput.value;
+        if (!currentString) {
+            statusBarFill.style.width = '0%';
+            strengthVerdictLabel.textContent = 'Empty';
+            strengthVerdictLabel.style.color = 'var(--text-dim)';
+            entropyBitsLabel.textContent = '0 Bits';
+            timeToCrackLabel.textContent = 'Instant';
+            suggestionsContainer.innerHTML = 'Type characters into the box to view real-time strength feedback.';
+            return;
+        }
+
+        let evaluatedPoints = 0;
+        let alphabetPoolSize = 0;
+        let warningFeedback = [];
+
+        // 1. Character Variety Detection & Dictionary Sizing
+        if (/[a-z]/.test(currentString)) { evaluatedPoints++; alphabetPoolSize += 26; } else { warningFeedback.push('• Add lowercase letters.'); }
+        if (/[A-Z]/.test(currentString)) { evaluatedPoints++; alphabetPoolSize += 26; } else { warningFeedback.push('• Add uppercase letters.'); }
+        if (/\d/.test(currentString)) { evaluatedPoints++; alphabetPoolSize += 10; } else { warningFeedback.push('• Add numbers.'); }
+        if (/[ !@#$%^&*()_+=\-`~\[\]{};:'",.<>/?\\]/.test(currentString)) { evaluatedPoints++; alphabetPoolSize += 32; } else { warningFeedback.push('• Add special character symbols.'); }
+
+        // 2. Length Check Thresholds
+        if (currentString.length >= 8) {
+            evaluatedPoints++;
+            if (currentString.length >= 14) evaluatedPoints++; // Bonus point for recommended long size
+        } else {
+            warningFeedback.push('• Make it at least 8 characters long (14 recommended).');
+        }
+
+        // 3. Repeated/Sequential Common Pattern Detection
+        const hasRepeatedChars = /(.)\1{2,}/.test(currentString); // Looks for duplicate loops like 111, aaa
+        const hasKeyboardSequences = identifyKeyboardSequences(currentString.toLowerCase());
+        
+        if (hasRepeatedChars || hasKeyboardSequences) {
+            evaluatedPoints = Math.max(1, evaluatedPoints - 2); // Deduct strength points for using basic sequences
+            warningFeedback.unshift('<span style="color:var(--weak); font-weight:bold;">• Pattern Warning: Avoid consecutive sequences or repeated sets.</span>');
+        }
+
+        // 4. Mathematical Randomness Score Calculation
+        let computedEntropy = Math.round(currentString.length * (Math.log(alphabetPoolSize || 1) / Math.log(2)));
+        entropyBitsLabel.textContent = `${computedEntropy} Bits`;
+
+        // 5. Visual Time to Crack Conversion
+        timeToCrackLabel.textContent = calculateCrackDuration(computedEntropy);
+
+        // 6. Top 100 Small Weak Password Blacklist Check
+        const baselineWeakList = ["password123", "12345678", "qwertyuiop", "welcome123", "admin2026", "letmein123"];
+        let isCommonPassword = baselineWeakList.includes(currentString.toLowerCase());
+
+        // 7. Update Bar Color Coding Matrices
+        const progressPercentage = (evaluatedPoints / 6) * 100;
+        statusBarFill.style.width = `${progressPercentage}%`;
+
+        if (isCommonPassword) {
+            strengthVerdictLabel.textContent = 'Common Weak Leak 🚨';
+            statusBarFill.style.backgroundColor = 'var(--weak)';
+            strengthVerdictLabel.style.color = 'var(--weak)';
+            suggestionsContainer.innerHTML = '<span style="color: var(--weak); font-weight: bold;">⚠️ Alert: This matches a standard blacklisted phrase. Avoid common word substitutions!</span>';
+        } else if (evaluatedPoints <= 2 || computedEntropy < 35) {
+            strengthVerdictLabel.textContent = 'Weak';
+            statusBarFill.style.backgroundColor = 'var(--weak)';
+            strengthVerdictLabel.style.color = 'var(--weak)';
+            suggestionsContainer.innerHTML = warningFeedback.join('<br>');
+        } else if (evaluatedPoints <= 4 || computedEntropy < 60) {
+            strengthVerdictLabel.textContent = 'Moderate';
+            statusBarFill.style.backgroundColor = 'var(--medium)';
+            strengthVerdictLabel.style.color = 'var(--medium)';
+            suggestionsContainer.innerHTML = warningFeedback.join('<br>');
+        } else if (evaluatedPoints === 5 || computedEntropy < 80) {
+            strengthVerdictLabel.textContent = 'Strong';
+            statusBarFill.style.backgroundColor = 'var(--strong)';
+            strengthVerdictLabel.style.color = 'var(--strong)';
+            suggestionsContainer.innerHTML = '✨ Great structure. Excellent structural protection values verified.';
+        } else {
+            strengthVerdictLabel.textContent = 'Very Strong';
+            statusBarFill.style.backgroundColor = 'var(--very-strong)';
+            strengthVerdictLabel.style.color = 'var(--very-strong)';
+            suggestionsContainer.innerHTML = '🏆 Enterprise Grade. Hardened entropy provides maximized resistance against brute-forcing.';
+        }
+    });
+
+    // Helper functions to detect sequence groups
+    function identifyKeyboardSequences(text) {
+        const letters = "abcdefghijklmnopqrstuvwxyz";
+        const keys = "0123456789";
+        for (let i = 0; i < text.length - 2; i++) {
+            let section = text.substring(i, i + 3);
+            if (letters.includes(section) || keys.includes(section)) return true;
+        }
+        return false;
+    }
+
+    // Mathematical crack time conversion brackets
+    function calculateCrackDuration(entropyBits) {
+        if (entropyBits < 25) return "Instantaneous";
+        if (entropyBits < 45) return "A few hours";
+        if (entropyBits < 65) return "2 to 30 Days";
+        if (entropyBits < 85) return "10 to 500 Years";
+        return "Centuries / Unbreakable";
+    }
+
+    // Async Generator & Clipboard Management Hook
+    generatePasswordBtn.addEventListener('click', async () => {
+        const generationPayload = {
+            length: parseInt(lengthSlider.value),
+            upper: document.getElementById('includeUpper').checked,
+            lower: document.getElementById('includeLower').checked,
+            digits: document.getElementById('includeDigits').checked,
+            special: document.getElementById('includeSpecial').checked
+        };
+
+        try {
+            const apiCall = await fetch('/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(generationPayload)
+            });
+            const responseData = await apiCall.json();
+            
+            if (responseData.password) {
+                userPasswordInput.value = responseData.password;
+                userPasswordInput.dispatchEvent(new Event('input')); // Re-evaluate strength parameters immediately
+                
+                // Copy selection natively across phone/computer browser clipboards
+                await navigator.clipboard.writeText(responseData.password);
+                appendToHistoryLogsWindow(responseData.password);
+
+                // Visual button action acknowledgment toggle state
+                const originalBtnText = generatePasswordBtn.textContent;
+                generatePasswordBtn.textContent = 'Copied!';
+                generatePasswordBtn.style.background = 'var(--strong)';
+                generatePasswordBtn.style.color = '#0c0e14';
+                
+                setTimeout(() => {
+                    generatePasswordBtn.textContent = originalBtnText;
+                    generatePasswordBtn.style.background = 'linear-gradient(135deg, var(--emerald-accent), #047857)';
+                    generatePasswordBtn.style.color = 'var(--bg-dark)';
+                }, 1500);
+            }
+        } catch (err) {
+            alert('Could not execute modern clipboard interface routines.');
+        }
+    });
+
+    function appendToHistoryLogsWindow(newPassword) {
+        trackedPasswordsList.unshift(newPassword);
+        if (trackedPasswordsList.length > 3) trackedPasswordsList.pop(); // Cap history list to 3 items max
+
+        historyLogContainer.innerHTML = trackedPasswordsList.map(entry => `
+            <div class="history-row">
+                <span>${entry.substring(0, 22)}...</span>
+                <span style="color:var(--emerald-accent); font-weight:bold;">Active Vault</span>
+            </div>
+        `).join('');
+    }
+</script>
+</body>
+</html>
